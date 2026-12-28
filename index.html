@@ -43,6 +43,17 @@ h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,5vw,34px);line-height:1.36;letter-sp
 .mode-description{font-size:14px;line-height:1.75;color:var(--muted);min-height:76px}
 .mode-actions{display:grid;gap:10px}
 .mode-resume{color:var(--teal);background:#e7f4f3;padding:9px 12px;font-size:13px;font-weight:750;border-radius:9px}
+.history-card{margin-top:18px;background:#fff;border:1px solid var(--line);border-radius:15px;padding:18px;display:grid;gap:12px}
+.history-card h2{font-size:16px;margin:0;color:var(--navy)}
+.history-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.history-stat{display:grid;gap:3px;padding:10px 12px;background:#f3f7f9;border-radius:10px}
+.history-label{font-size:12px;color:var(--muted)}
+.history-value{font-size:23px;font-weight:750;line-height:1.3;font-variant-numeric:tabular-nums;color:var(--teal)}
+.history-reset{width:100%;padding:12px 14px;border:1px solid #e3b6ba;background:white;color:var(--red);border-radius:10px;font-size:14px;font-weight:700;min-height:44px}
+.history-reset:hover:not(:disabled){background:#fff3f3}
+.history-reset:disabled{opacity:.45;cursor:default}
+.history-notice{font-size:13px;color:var(--teal);line-height:1.6;padding:8px 12px;background:#e7f4f3;border-radius:8px}
+.history-notice.error{color:var(--red);background:#fff7f7}
 .quiz-meta{display:grid;min-width:0;gap:3px}
 .mode-label{font-size:11px;color:var(--muted);font-weight:650}
 @media(max-width:580px){.mode-grid{grid-template-columns:1fr}.mode-card{padding:18px;gap:11px}.mode-description{min-height:0}}
@@ -56,7 +67,7 @@ h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,5vw,34px);line-height:1.36;letter-sp
       <span class="brand-icon" aria-hidden="true">Q</span>
       <span><span class="brand-title">JCS Guideline Quiz</span><span class="brand-sub">循環器ガイドライン演習</span></span>
     </button>
-    <span class="version">v1.3</span>
+    <span class="version">v1.4</span>
   </div>
 </header>
 <main class="shell" id="main" tabindex="-1" aria-live="polite"></main>
@@ -1768,7 +1779,28 @@ window.JCS_BANKS["hf2025"] = [
     if(!Array.isArray(bank)) throw new Error('embedded question bank missing');
     return bank;
   }
-  function showModes(g) {
+  function resetGuideHistory(g) {
+    if(!window.confirm(g.name+'の累積正答率・解答数とエンドレスモードの途中経過をリセットしますか？\n他のガイドラインには影響しません。この操作は元に戻せません。')) return;
+    let failed=false;
+    try {
+      // Read the latest persisted record before deleting just the selected guideline.
+      const latest=JSON.parse(localStorage.getItem(STORE)||'{}');
+      const next=latest&&typeof latest==='object'&&!Array.isArray(latest)?latest:{...storage};
+      delete next[g.id];
+      localStorage.setItem(STORE,JSON.stringify(next));
+      Object.keys(storage).forEach(id=>delete storage[id]);
+      Object.assign(storage,next);
+    } catch {failed=true;}
+    if(!failed) {
+      try {
+        localStorage.removeItem(ENDLESS_STORE+g.id);
+        endlessCache.set(g.id,null);
+      } catch {failed=true;}
+    }
+    lastIds=[];
+    showModes(g,failed?'ブラウザの保存データを完全にリセットできませんでした。':'このガイドラインの学習履歴をリセットしました。',failed);
+  }
+  function showModes(g,notice='',failed=false) {
     loadingToken++; view='mode'; activeGuide=g; session=null;
     clear(); main.append(button('back','‹　ガイドライン一覧へ',()=>showField(g.field)));
     const head=el('div','page-head');
@@ -1797,6 +1829,19 @@ window.JCS_BANKS["hf2025"] = [
     }else previous.append(button('primary','全問を開始　›',()=>startQuiz(g,'endless')));
     grid.append(makeMode('endless','収録問題すべてをシャッフルし、重複なしで1周します。途中で中断しても、同じブラウザで再開できます。',previous,'全'+g.count+'問'));
     main.append(grid);
+    const history=el('section','history-card');
+    history.append(el('h2','','このガイドラインの学習履歴'));
+    const stats=storage[g.id]||{};
+    const attempts=Math.max(0,Number(stats.attempts)||0), correct=Math.max(0,Number(stats.correct)||0);
+    const statsRow=el('div','history-stats');
+    const left=el('div','history-stat'),right=el('div','history-stat');
+    append(left,el('span','history-label','累積解答数'),el('span','history-value',attempts+'問'));
+    append(right,el('span','history-label','累積正答率'),el('span','history-value',attempts>0?Math.round(correct/attempts*100)+'%':'—'));
+    append(statsRow,left,right);history.append(statsRow);
+    if(notice){const message=el('p','history-notice'+(failed?' error':''),notice);message.setAttribute('role',failed?'alert':'status');history.append(message);}
+    const reset=button('history-reset','成績・途中経過をリセット',()=>resetGuideHistory(g));
+    reset.disabled=attempts===0&&!saved;
+    history.append(reset);main.append(history);
   }
   async function startQuiz(g, mode='quick', resume=false) {
     const token=++loadingToken; activeGuide=g; view='loading'; clear();
